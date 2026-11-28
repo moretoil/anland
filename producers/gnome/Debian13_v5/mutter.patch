@@ -1355,7 +1355,17 @@ diff --git a/clutter/clutter/clutter-stage.c b/b/clutter/clutter/clutter-stage.c
 index 483d05b..0c4111b 100644
 --- a/clutter/clutter/clutter-stage.c
 +++ b/clutter/clutter/clutter-stage.c
-@@ -3511,7 +3511,7 @@ clutter_stage_update_device (ClutterStage         *stage,
+@@ -3360,7 +3360,8 @@ clutter_stage_emit_crossing_event (ClutterStage       *self,
+   else
+     entry = g_hash_table_lookup (priv->pointer_devices, device);
+ 
+-  g_assert (entry != NULL);
++  if (!entry)
++    return;
+ 
+   if (entry->press_count &&
+       !(clutter_event_get_flags (event) & CLUTTER_EVENT_FLAG_GRAB_NOTIFY))
+@@ -3511,7 +3512,7 @@ clutter_stage_update_device (ClutterStage         *stage,
            event = clutter_event_crossing_new (CLUTTER_LEAVE,
                                                CLUTTER_EVENT_NONE,
                                                ms2us (time_ms),
