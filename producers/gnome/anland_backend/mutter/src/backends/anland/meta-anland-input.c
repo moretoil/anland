@@ -14,6 +14,8 @@
 #endif
 #include "backends/meta-monitor-manager-private.h"
 #include "backends/native/meta-input-thread.h"
+#include "backends/native/meta-input-device-native.h"
+#include "backends/native/meta-seat-impl.h"
 #include "backends/native/meta-virtual-input-device-native.h"
 #include "backends/native/meta-seat-native.h"
 #include "clutter/clutter-event-private.h"
@@ -258,24 +260,23 @@ get_tablet_tool (MetaAnlandInput          *input,
   return CLUTTER_INPUT_DEVICE_TOOL (tool);
 }
 
+static gboolean
+put_tablet_event_on_main (gpointer data)
+{
+  ClutterEvent *event = data;
+
+  clutter_event_put (event);
+  clutter_event_free (event);
+  return G_SOURCE_REMOVE;
+}
+
 static void
 put_tablet_event (ClutterEvent *event)
 {
   if (!event)
     return;
 
-  g_message ("Anland tablet event: dev %p (%s) src %p (%s)",
-             clutter_event_get_device (event),
-             clutter_event_get_device (event) &&
-             CLUTTER_IS_INPUT_DEVICE (clutter_event_get_device (event)) ?
-             G_OBJECT_TYPE_NAME (clutter_event_get_device (event)) : "INVALID",
-             clutter_event_get_source_device (event),
-             clutter_event_get_source_device (event) &&
-             CLUTTER_IS_INPUT_DEVICE (clutter_event_get_source_device (event)) ?
-             G_OBJECT_TYPE_NAME (clutter_event_get_source_device (event)) : "INVALID");
-
-  clutter_event_put (event);
-  clutter_event_free (event);
+  g_main_context_invoke (NULL, put_tablet_event_on_main, event);
 }
 
 static double *
@@ -290,25 +291,6 @@ tablet_axes (const anland_tablet_sample *sample)
   axes[CLUTTER_INPUT_AXIS_YTILT] = sample->tilt_y;
   axes[CLUTTER_INPUT_AXIS_DISTANCE] = sample->distance;
   return axes;
-}
-
-static void
-put_tablet_motion (ClutterInputDevice       *device,
-                   ClutterInputDeviceTool   *tool,
-                   const anland_tablet_sample *sample,
-                   graphene_point_t           coords,
-                   ClutterModifierType       state)
-{
-  ClutterEvent *event;
-
-  event = clutter_event_motion_new (CLUTTER_EVENT_NONE,
-                                   (int64_t) sample->time_msec * 1000,
-                                   device, tool, state, coords,
-                                   GRAPHENE_POINT_INIT (0, 0),
-                                   GRAPHENE_POINT_INIT (0, 0),
-                                   GRAPHENE_POINT_INIT (0, 0),
-                                   tablet_axes (sample));
-  put_tablet_event (event);
 }
 
 static void
@@ -409,16 +391,14 @@ emit_tablet_frame_in_input_thread (GTask *task)
               frame->tool, G_OBJECT_TYPE_NAME (frame->tool),
               was_near, is_near, was_down, is_down);
 
-  g_message ("Anland tablet frame: seat pointer %p (%s)",
-             clutter_seat_get_pointer (seat),
-             clutter_seat_get_pointer (seat) ?
-             G_OBJECT_TYPE_NAME (clutter_seat_get_pointer (seat)) : "NULL");
+  MetaSeatImpl *impl = META_SEAT_NATIVE (seat)->impl;
 
   /* Virtual keyboard notifications and pen frames are both GSources attached
    * to MetaSeatImpl's input context. Query here, after earlier key tasks have
    * run, so Shift/Ctrl/Alt and button-state snapshots follow wire order. */
-  meta_seat_impl_query_state (META_SEAT_NATIVE (seat)->impl,
-                              NULL, NULL, NULL, &state);
+  meta_seat_impl_query_state (impl, frame->device, NULL, NULL, &state);
+
+  META_INPUT_DEVICE_NATIVE (frame->device)->last_tool = frame->tool;
 
   if (!was_near && is_near)
     put_tablet_proximity (frame->device, frame->tool,
@@ -432,8 +412,11 @@ emit_tablet_frame_in_input_thread (GTask *task)
                          BTN_TOUCH, FALSE);
     }
   if (is_near)
-    put_tablet_motion (frame->device, frame->tool, &frame->sample,
-                       frame->coords, state | tablet_state);
+    meta_seat_impl_notify_absolute_motion_in_impl (
+      impl, frame->device,
+      (uint64_t) frame->sample.time_msec * 1000,
+      frame->coords.x, frame->coords.y,
+      tablet_axes (&frame->sample));
   if (!was_down && is_down)
     {
       tablet_state |= CLUTTER_BUTTON1_MASK;
