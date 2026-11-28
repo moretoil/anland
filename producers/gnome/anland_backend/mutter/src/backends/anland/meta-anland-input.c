@@ -294,6 +294,25 @@ tablet_axes (const anland_tablet_sample *sample)
 }
 
 static void
+put_tablet_motion (ClutterInputDevice       *device,
+                   ClutterInputDeviceTool   *tool,
+                   const anland_tablet_sample *sample,
+                   graphene_point_t           coords,
+                   ClutterModifierType       state)
+{
+  ClutterEvent *event;
+
+  event = clutter_event_motion_new (CLUTTER_EVENT_NONE,
+                                   g_get_monotonic_time (),
+                                   device, tool, state, coords,
+                                   GRAPHENE_POINT_INIT (0, 0),
+                                   GRAPHENE_POINT_INIT (0, 0),
+                                   GRAPHENE_POINT_INIT (0, 0),
+                                   tablet_axes (sample));
+  put_tablet_event (event);
+}
+
+static void
 put_tablet_proximity (ClutterInputDevice     *device,
                       ClutterInputDeviceTool *tool,
                       uint32_t                 time_msec,
@@ -412,11 +431,8 @@ emit_tablet_frame_in_input_thread (GTask *task)
                          BTN_TOUCH, FALSE);
     }
   if (is_near)
-    meta_seat_impl_notify_absolute_motion_in_impl (
-      impl, frame->device,
-      (uint64_t) frame->sample.time_msec * 1000,
-      frame->coords.x, frame->coords.y,
-      tablet_axes (&frame->sample));
+    put_tablet_motion (frame->device, frame->tool, &frame->sample,
+                       frame->coords, state | tablet_state);
   if (!was_down && is_down)
     {
       tablet_state |= CLUTTER_BUTTON1_MASK;
@@ -490,6 +506,9 @@ emit_tablet_frame (MetaAnlandInput           *input,
   tool = get_tablet_tool (input, sample);
   map_input_coordinates (input, input_width, input_height,
                          sample->x, sample->y, FALSE, &x, &y);
+  if (tablet_is_near (sample) && input->pointer)
+    clutter_virtual_input_device_notify_absolute_motion (
+      input->pointer, g_get_monotonic_time (), x, y);
   frame = g_new0 (MetaAnlandTabletEmitFrame, 1);
   frame->device = g_object_ref (device);
   frame->tool = g_object_ref (tool);
