@@ -176,6 +176,20 @@ get_tablet_device (MetaAnlandInput *input)
     }
   g_list_free (devices);
 
+  if (!input->tablet_device)
+    {
+      devices = clutter_seat_list_devices (input->seat);
+      for (l = devices; l; l = l->next)
+        {
+          ClutterInputDevice *device = l->data;
+          g_warning ("Anland seat device: %s type %d mode %d",
+                     clutter_input_device_get_device_name (device),
+                     clutter_input_device_get_device_type (device),
+                     clutter_input_device_get_device_mode (device));
+        }
+      g_list_free (devices);
+    }
+
   return input->tablet_device;
 }
 
@@ -365,6 +379,26 @@ emit_tablet_frame_in_input_thread (GTask *task)
   ClutterModifierType state = 0;
   ClutterModifierType tablet_state = tablet_button_state (&frame->previous);
 
+  /* An invalid or disposed device reaches Clutter as a NULL device and kills
+   * gnome-shell in clutter_stage_update_device(). Drop the frame instead. */
+  if (!frame->device || !CLUTTER_IS_INPUT_DEVICE (frame->device) ||
+      !frame->tool || !CLUTTER_IS_INPUT_DEVICE_TOOL (frame->tool))
+    {
+      g_warning ("Anland tablet frame skipped: invalid device %p (%s) or tool %p (%s)",
+                 frame->device,
+                 frame->device ? G_OBJECT_TYPE_NAME (frame->device) : "NULL",
+                 frame->tool,
+                 frame->tool ? G_OBJECT_TYPE_NAME (frame->tool) : "NULL");
+      g_task_return_boolean (task, TRUE);
+      return G_SOURCE_REMOVE;
+    }
+
+  meta_topic (META_DEBUG_INPUT,
+              "Anland tablet frame: dev %p (%s) tool %p (%s) near %d->%d down %d->%d",
+              frame->device, G_OBJECT_TYPE_NAME (frame->device),
+              frame->tool, G_OBJECT_TYPE_NAME (frame->tool),
+              was_near, is_near, was_down, is_down);
+
   /* Virtual keyboard notifications and pen frames are both GSources attached
    * to MetaSeatImpl's input context. Query here, after earlier key tasks have
    * run, so Shift/Ctrl/Alt and button-state snapshots follow wire order. */
@@ -510,6 +544,8 @@ handle_tablet_frame (MetaAnlandInput            *input,
           return FALSE;
         }
       frame = g_new (MetaAnlandTabletFrame, 1);
+      if (g_queue_is_empty (&input->pending_tablet_frames))
+        g_message ("Anland tablet frames queued while device is not registered");
       frame->previous = *previous;
       frame->sample = *sample;
       frame->input_width = input_width;
@@ -531,6 +567,11 @@ on_tablet_device_added (ClutterSeat        *seat,
                         MetaAnlandInput    *input)
 {
   (void) seat;
+
+  g_message ("Anland device-added: %s type %d mode %d",
+             clutter_input_device_get_device_name (device),
+             clutter_input_device_get_device_type (device),
+             clutter_input_device_get_device_mode (device));
 
   if (clutter_input_device_get_device_type (device) != CLUTTER_TABLET_DEVICE ||
       g_strcmp0 (clutter_input_device_get_device_name (device),
@@ -909,6 +950,8 @@ meta_anland_input_new (MetaBackend               *backend,
     g_signal_connect (seat, "device-added",
                       G_CALLBACK (on_tablet_device_added), input);
   get_tablet_device (input);
+  if (!input->tablet_device)
+    g_message ("Anland tablet device not registered at input open");
 
   input->refresh_func = refresh_func;
   input->refresh_user_data = user_data;
