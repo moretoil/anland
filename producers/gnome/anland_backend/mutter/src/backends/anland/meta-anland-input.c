@@ -264,6 +264,16 @@ put_tablet_event (ClutterEvent *event)
   if (!event)
     return;
 
+  g_message ("Anland tablet event: dev %p (%s) src %p (%s)",
+             clutter_event_get_device (event),
+             clutter_event_get_device (event) &&
+             CLUTTER_IS_INPUT_DEVICE (clutter_event_get_device (event)) ?
+             G_OBJECT_TYPE_NAME (clutter_event_get_device (event)) : "INVALID",
+             clutter_event_get_source_device (event),
+             clutter_event_get_source_device (event) &&
+             CLUTTER_IS_INPUT_DEVICE (clutter_event_get_source_device (event)) ?
+             G_OBJECT_TYPE_NAME (clutter_event_get_source_device (event)) : "INVALID");
+
   clutter_event_put (event);
   clutter_event_free (event);
 }
@@ -398,6 +408,11 @@ emit_tablet_frame_in_input_thread (GTask *task)
               frame->device, G_OBJECT_TYPE_NAME (frame->device),
               frame->tool, G_OBJECT_TYPE_NAME (frame->tool),
               was_near, is_near, was_down, is_down);
+
+  g_message ("Anland tablet frame: seat pointer %p (%s)",
+             clutter_seat_get_pointer (seat),
+             clutter_seat_get_pointer (seat) ?
+             G_OBJECT_TYPE_NAME (clutter_seat_get_pointer (seat)) : "NULL");
 
   /* Virtual keyboard notifications and pen frames are both GSources attached
    * to MetaSeatImpl's input context. Query here, after earlier key tasks have
