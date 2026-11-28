@@ -1350,3 +1350,26 @@ diff --git a/src/wayland/meta-wayland-keyboard.c b/src/wayland/meta-wayland-keyb
  static void
  meta_wayland_keyboard_class_init (MetaWaylandKeyboardClass *klass)
  {
+
+diff --git a/clutter/clutter/clutter-stage.c b/b/clutter/clutter/clutter-stage.c
+index 483d05b..0c4111b 100644
+--- a/clutter/clutter/clutter-stage.c
++++ b/clutter/clutter/clutter-stage.c
+@@ -3511,7 +3511,7 @@ clutter_stage_update_device (ClutterStage         *stage,
+           event = clutter_event_crossing_new (CLUTTER_LEAVE,
+                                               CLUTTER_EVENT_NONE,
+                                               ms2us (time_ms),
+-                                              source_device,
++                                              device,
+                                               sequence,
+                                               point,
+                                               old_actor,
+@@ -3532,7 +3532,7 @@ clutter_stage_update_device (ClutterStage         *stage,
+           event = clutter_event_crossing_new (CLUTTER_ENTER,
+                                               CLUTTER_EVENT_NONE,
+                                               ms2us (time_ms),
+-                                              source_device,
++                                              device,
+                                               sequence,
+                                               point,
+                                               new_actor,
