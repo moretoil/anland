@@ -506,7 +506,10 @@ emit_tablet_frame (MetaAnlandInput           *input,
   tool = get_tablet_tool (input, sample);
   map_input_coordinates (input, input_width, input_height,
                          sample->x, sample->y, FALSE, &x, &y);
-  if (tablet_is_near (sample) && input->pointer)
+  if (tablet_is_near (sample) &&
+      !(previous->flags & TABLET_FLAG_TIP_DOWN) &&
+      !(sample->flags & TABLET_FLAG_TIP_DOWN) &&
+      input->pointer)
     clutter_virtual_input_device_notify_absolute_motion (
       input->pointer, g_get_monotonic_time (), x, y);
   frame = g_new0 (MetaAnlandTabletEmitFrame, 1);
