@@ -284,10 +284,95 @@ diff --git a/src/backends/native/meta-seat-impl.c b/src/backends/native/meta-sea
 index df5ad833fd..7583bc968e 100644
 --- a/src/backends/native/meta-seat-impl.c
 +++ b/src/backends/native/meta-seat-impl.c
-@@ -878,6 +878,66 @@ meta_seat_impl_notify_absolute_motion_in_impl (MetaSeatImpl       *seat_impl,
+@@ -878,6 +878,151 @@ meta_seat_impl_notify_absolute_motion_in_impl (MetaSeatImpl       *seat_impl,
    queue_event (seat_impl, event);
  }
  
++void
++meta_seat_impl_notify_tablet_proximity_in_impl (MetaSeatImpl           *seat_impl,
++                                                ClutterInputDevice     *input_device,
++                                                ClutterInputDeviceTool *tool,
++                                                uint64_t                time_us,
++                                                gboolean                in)
++{
++  MetaInputDeviceNative *device_native =
++    META_INPUT_DEVICE_NATIVE (input_device);
++  ClutterEvent *event;
++
++  if (in)
++    device_native->last_tool = tool;
++
++  event = clutter_event_proximity_new (in ?
++                                       CLUTTER_PROXIMITY_IN :
++                                       CLUTTER_PROXIMITY_OUT,
++                                       CLUTTER_EVENT_NONE,
++                                       time_us,
++                                       input_device,
++                                       tool);
++  queue_event (seat_impl, event);
++
++  if (!in && device_native->last_tool == tool)
++    device_native->last_tool = NULL;
++}
++
++void
++meta_seat_impl_notify_tablet_button_in_impl (MetaSeatImpl           *seat_impl,
++                                             ClutterInputDevice     *input_device,
++                                             ClutterInputDeviceTool *tool,
++                                             uint64_t                time_us,
++                                             uint32_t                clutter_button,
++                                             uint32_t                evdev_button,
++                                             gboolean                pressed,
++                                             double                 *axes)
++{
++  MetaInputDeviceNative *device_native =
++    META_INPUT_DEVICE_NATIVE (input_device);
++  ClutterModifierType mask = 0;
++  ClutterModifierType modifiers;
++  ClutterEvent *event;
++  float x = 0.0f, y = 0.0f;
++
++  switch (clutter_button)
++    {
++    case CLUTTER_BUTTON_PRIMARY:
++      mask = CLUTTER_BUTTON1_MASK;
++      break;
++    case CLUTTER_BUTTON_MIDDLE:
++      mask = CLUTTER_BUTTON2_MASK;
++      break;
++    case CLUTTER_BUTTON_SECONDARY:
++      mask = CLUTTER_BUTTON3_MASK;
++      break;
++    default:
++      break;
++    }
++
++  g_rw_lock_writer_lock (&seat_impl->state_lock);
++  if (pressed)
++    device_native->button_state |= mask;
++  else
++    device_native->button_state &= ~mask;
++  meta_input_device_native_get_coords_in_impl (device_native, &x, &y);
++  modifiers =
++    xkb_state_serialize_mods (seat_impl->xkb, XKB_STATE_MODS_EFFECTIVE) |
++    device_native->button_state;
++  g_rw_lock_writer_unlock (&seat_impl->state_lock);
++
++  event = clutter_event_button_new (pressed ?
++                                    CLUTTER_BUTTON_PRESS :
++                                    CLUTTER_BUTTON_RELEASE,
++                                    CLUTTER_EVENT_NONE,
++                                    time_us,
++                                    input_device,
++                                    tool,
++                                    modifiers,
++                                    GRAPHENE_POINT_INIT (x, y),
++                                    clutter_button,
++                                    evdev_button,
++                                    axes);
++  queue_event (seat_impl, event);
++}
++
 +void
 +meta_seat_impl_notify_absolute_relative_motion_in_impl (MetaSeatImpl       *seat_impl,
 +                                                        ClutterInputDevice *input_device,
@@ -355,10 +440,25 @@ diff --git a/src/backends/native/meta-seat-impl.h b/src/backends/native/meta-sea
 index 56eb5d228d..971fe4de92 100644
 --- a/src/backends/native/meta-seat-impl.h
 +++ b/src/backends/native/meta-seat-impl.h
-@@ -161,6 +161,17 @@ void meta_seat_impl_notify_absolute_motion_in_impl (MetaSeatImpl       *seat_imp
+@@ -161,6 +161,32 @@ void meta_seat_impl_notify_absolute_motion_in_impl (MetaSeatImpl       *seat_imp
                                                      float               y,
                                                      double             *axes);
  
++void meta_seat_impl_notify_tablet_proximity_in_impl (MetaSeatImpl           *seat_impl,
++                                                       ClutterInputDevice     *input_device,
++                                                       ClutterInputDeviceTool *tool,
++                                                       uint64_t                time_us,
++                                                       gboolean                in);
++
++void meta_seat_impl_notify_tablet_button_in_impl (MetaSeatImpl           *seat_impl,
++                                                    ClutterInputDevice     *input_device,
++                                                    ClutterInputDeviceTool *tool,
++                                                    uint64_t                time_us,
++                                                    uint32_t                clutter_button,
++                                                    uint32_t                evdev_button,
++                                                    gboolean                pressed,
++                                                    double                 *axes);
++
 +void meta_seat_impl_notify_absolute_relative_motion_in_impl (MetaSeatImpl       *seat_impl,
 +                                                             ClutterInputDevice *input_device,
 +                                                             uint64_t            time_us,
@@ -588,6 +688,27 @@ index d309ef81ad..564c24e63d 100644
  static void
  meta_virtual_input_device_native_get_property (GObject    *object,
                                                 guint       prop_id,
+@@ -1055,10 +1187,19 @@ create_device_in_impl (GTask *task)
+   ClutterInputDeviceType device_type =
+     clutter_virtual_input_device_get_device_type (virtual_device);
++  ClutterInputMode input_mode;
++
++  if (device_type == CLUTTER_TABLET_DEVICE ||
++      device_type == CLUTTER_PEN_DEVICE ||
++      device_type == CLUTTER_ERASER_DEVICE ||
++      device_type == CLUTTER_CURSOR_DEVICE)
++    input_mode = CLUTTER_INPUT_MODE_FLOATING;
++  else
++    input_mode = CLUTTER_INPUT_MODE_PHYSICAL;
+ 
+   impl_state->seat_impl = seat_impl;
+   impl_state->device =
+     meta_input_device_native_new_virtual_in_impl (seat_impl,
+                                                   device_type,
+-                                                  CLUTTER_INPUT_MODE_PHYSICAL);
++                                                  input_mode);
+   meta_seat_impl_add_virtual_input_device (seat_impl, impl_state->device);
+ 
 diff --git a/src/backends/native/meta-virtual-input-device-native.h b/src/backends/native/meta-virtual-input-device-native.h
 index a41b5ed294..149c989282 100644
 --- a/src/backends/native/meta-virtual-input-device-native.h
@@ -1365,21 +1486,3 @@ index 483d05b..0c4111b 100644
  
    if (entry->press_count &&
        !(clutter_event_get_flags (event) & CLUTTER_EVENT_FLAG_GRAB_NOTIFY))
-@@ -3511,7 +3512,7 @@ clutter_stage_update_device (ClutterStage         *stage,
-           event = clutter_event_crossing_new (CLUTTER_LEAVE,
-                                               CLUTTER_EVENT_NONE,
-                                               ms2us (time_ms),
--                                              source_device,
-+                                              device,
-                                               sequence,
-                                               point,
-                                               old_actor,
-@@ -3532,7 +3532,7 @@ clutter_stage_update_device (ClutterStage         *stage,
-           event = clutter_event_crossing_new (CLUTTER_ENTER,
-                                               CLUTTER_EVENT_NONE,
-                                               ms2us (time_ms),
--                                              source_device,
-+                                              device,
-                                               sequence,
-                                               point,
-                                               new_actor,

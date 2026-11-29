@@ -260,25 +260,6 @@ get_tablet_tool (MetaAnlandInput          *input,
   return CLUTTER_INPUT_DEVICE_TOOL (tool);
 }
 
-static gboolean
-put_tablet_event_on_main (gpointer data)
-{
-  ClutterEvent *event = data;
-
-  clutter_event_put (event);
-  clutter_event_free (event);
-  return G_SOURCE_REMOVE;
-}
-
-static void
-put_tablet_event (ClutterEvent *event)
-{
-  if (!event)
-    return;
-
-  g_main_context_invoke (NULL, put_tablet_event_on_main, event);
-}
-
 static double *
 tablet_axes (const anland_tablet_sample *sample)
 {
@@ -293,63 +274,6 @@ tablet_axes (const anland_tablet_sample *sample)
   return axes;
 }
 
-static void
-put_tablet_motion (ClutterInputDevice       *device,
-                   ClutterInputDeviceTool   *tool,
-                   const anland_tablet_sample *sample,
-                   graphene_point_t           coords,
-                   ClutterModifierType       state)
-{
-  ClutterEvent *event;
-
-  event = clutter_event_motion_new (CLUTTER_EVENT_NONE,
-                                   g_get_monotonic_time (),
-                                   device, tool, state, coords,
-                                   GRAPHENE_POINT_INIT (0, 0),
-                                   GRAPHENE_POINT_INIT (0, 0),
-                                   GRAPHENE_POINT_INIT (0, 0),
-                                   tablet_axes (sample));
-  put_tablet_event (event);
-}
-
-static void
-put_tablet_proximity (ClutterInputDevice     *device,
-                      ClutterInputDeviceTool *tool,
-                      uint32_t                 time_msec,
-                      gboolean                 in)
-{
-  put_tablet_event (clutter_event_proximity_new (
-    in ? CLUTTER_PROXIMITY_IN : CLUTTER_PROXIMITY_OUT,
-    CLUTTER_EVENT_NONE, (int64_t) time_msec * 1000, device, tool));
-}
-
-static void
-put_tablet_button (ClutterInputDevice        *device,
-                   ClutterInputDeviceTool    *tool,
-                   const anland_tablet_sample *sample,
-                   graphene_point_t            coords,
-                   ClutterModifierType        state,
-                   uint32_t                    evdev_button,
-                   gboolean                    pressed)
-{
-  ClutterEvent *event;
-  uint32_t clutter_button;
-
-  if (evdev_button == BTN_TOUCH)
-    clutter_button = CLUTTER_BUTTON_PRIMARY;
-  else if (evdev_button == BTN_STYLUS)
-    clutter_button = CLUTTER_BUTTON_MIDDLE;
-  else
-    clutter_button = CLUTTER_BUTTON_SECONDARY;
-
-  event = clutter_event_button_new (pressed ? CLUTTER_BUTTON_PRESS : CLUTTER_BUTTON_RELEASE,
-                                   CLUTTER_EVENT_NONE,
-                                   (int64_t) sample->time_msec * 1000,
-                                   device, tool, state, coords, clutter_button,
-                                   evdev_button, tablet_axes (sample));
-  put_tablet_event (event);
-}
-
 static gboolean
 tablet_is_near (const anland_tablet_sample *sample)
 {
@@ -357,29 +281,12 @@ tablet_is_near (const anland_tablet_sample *sample)
     !(sample->flags & TABLET_FLAG_CANCELED);
 }
 
-static ClutterModifierType
-tablet_button_state (const anland_tablet_sample *sample)
-{
-  ClutterModifierType state = 0;
-
-  if (!tablet_is_near (sample))
-    return 0;
-
-  if (sample->flags & TABLET_FLAG_TIP_DOWN)
-    state |= CLUTTER_BUTTON1_MASK;
-  if (sample->buttons & TABLET_BUTTON_PRIMARY)
-    state |= CLUTTER_BUTTON2_MASK;
-  if (sample->buttons & TABLET_BUTTON_SECONDARY)
-    state |= CLUTTER_BUTTON3_MASK;
-
-  return state;
-}
-
 static gboolean
 emit_tablet_frame_in_input_thread (GTask *task)
 {
   MetaAnlandTabletEmitFrame *frame = g_task_get_task_data (task);
   ClutterSeat *seat = CLUTTER_SEAT (g_task_get_source_object (task));
+  MetaSeatImpl *impl = META_SEAT_NATIVE (seat)->impl;
   gboolean was_near = tablet_is_near (&frame->previous);
   gboolean is_near = tablet_is_near (&frame->sample);
   gboolean was_down = was_near &&
@@ -387,8 +294,7 @@ emit_tablet_frame_in_input_thread (GTask *task)
   gboolean is_down = is_near &&
     (frame->sample.flags & TABLET_FLAG_TIP_DOWN);
   uint32_t new_buttons = is_near ? frame->sample.buttons : 0;
-  ClutterModifierType state = 0;
-  ClutterModifierType tablet_state = tablet_button_state (&frame->previous);
+  uint64_t time_us = g_get_monotonic_time ();
 
   /* An invalid or disposed device reaches Clutter as a NULL device and kills
    * gnome-shell in clutter_stage_update_device(). Drop the frame instead. */
@@ -410,65 +316,74 @@ emit_tablet_frame_in_input_thread (GTask *task)
               frame->tool, G_OBJECT_TYPE_NAME (frame->tool),
               was_near, is_near, was_down, is_down);
 
-  MetaSeatImpl *impl = META_SEAT_NATIVE (seat)->impl;
-
-  /* Virtual keyboard notifications and pen frames are both GSources attached
-   * to MetaSeatImpl's input context. Query here, after earlier key tasks have
-   * run, so Shift/Ctrl/Alt and button-state snapshots follow wire order. */
-  meta_seat_impl_query_state (impl, frame->device, NULL, NULL, &state);
-
-  META_INPUT_DEVICE_NATIVE (frame->device)->last_tool = frame->tool;
-
   if (!was_near && is_near)
-    put_tablet_proximity (frame->device, frame->tool,
-                          frame->sample.time_msec, TRUE);
+    meta_seat_impl_notify_tablet_proximity_in_impl (impl,
+                                                    frame->device,
+                                                    frame->tool,
+                                                    time_us,
+                                                    TRUE);
 
   if (was_down && !is_down)
-    {
-      tablet_state &= ~CLUTTER_BUTTON1_MASK;
-      put_tablet_button (frame->device, frame->tool, &frame->sample,
-                         frame->coords, state | tablet_state,
-                         BTN_TOUCH, FALSE);
-    }
+    meta_seat_impl_notify_tablet_button_in_impl (impl,
+                                                 frame->device,
+                                                 frame->tool,
+                                                 time_us,
+                                                 CLUTTER_BUTTON_PRIMARY,
+                                                 BTN_TOUCH,
+                                                 FALSE,
+                                                 tablet_axes (&frame->sample));
+
   if (is_near)
-    put_tablet_motion (frame->device, frame->tool, &frame->sample,
-                       frame->coords, state | tablet_state);
-  if (!was_down && is_down)
     {
-      tablet_state |= CLUTTER_BUTTON1_MASK;
-      put_tablet_button (frame->device, frame->tool, &frame->sample,
-                         frame->coords, state | tablet_state,
-                         BTN_TOUCH, TRUE);
+      META_INPUT_DEVICE_NATIVE (frame->device)->last_tool = frame->tool;
+      meta_seat_impl_notify_absolute_motion_in_impl (impl,
+                                                      frame->device,
+                                                      time_us,
+                                                      frame->coords.x,
+                                                      frame->coords.y,
+                                                      tablet_axes (&frame->sample));
     }
+
+  if (!was_down && is_down)
+    meta_seat_impl_notify_tablet_button_in_impl (impl,
+                                                 frame->device,
+                                                 frame->tool,
+                                                 time_us,
+                                                 CLUTTER_BUTTON_PRIMARY,
+                                                 BTN_TOUCH,
+                                                 TRUE,
+                                                 tablet_axes (&frame->sample));
 
   if ((frame->previous.buttons & TABLET_BUTTON_PRIMARY) !=
       (new_buttons & TABLET_BUTTON_PRIMARY))
-    {
-      if (new_buttons & TABLET_BUTTON_PRIMARY)
-        tablet_state |= CLUTTER_BUTTON2_MASK;
-      else
-        tablet_state &= ~CLUTTER_BUTTON2_MASK;
-      put_tablet_button (frame->device, frame->tool, &frame->sample,
-                         frame->coords, state | tablet_state,
-                         BTN_STYLUS,
-                         (new_buttons & TABLET_BUTTON_PRIMARY) != 0);
-    }
+    meta_seat_impl_notify_tablet_button_in_impl (
+      impl,
+      frame->device,
+      frame->tool,
+      time_us,
+      CLUTTER_BUTTON_MIDDLE,
+      BTN_STYLUS,
+      (new_buttons & TABLET_BUTTON_PRIMARY) != 0,
+      tablet_axes (&frame->sample));
+
   if ((frame->previous.buttons & TABLET_BUTTON_SECONDARY) !=
       (new_buttons & TABLET_BUTTON_SECONDARY))
-    {
-      if (new_buttons & TABLET_BUTTON_SECONDARY)
-        tablet_state |= CLUTTER_BUTTON3_MASK;
-      else
-        tablet_state &= ~CLUTTER_BUTTON3_MASK;
-      put_tablet_button (frame->device, frame->tool, &frame->sample,
-                         frame->coords, state | tablet_state,
-                         BTN_STYLUS2,
-                         (new_buttons & TABLET_BUTTON_SECONDARY) != 0);
-    }
+    meta_seat_impl_notify_tablet_button_in_impl (
+      impl,
+      frame->device,
+      frame->tool,
+      time_us,
+      CLUTTER_BUTTON_SECONDARY,
+      BTN_STYLUS2,
+      (new_buttons & TABLET_BUTTON_SECONDARY) != 0,
+      tablet_axes (&frame->sample));
 
   if (was_near && !is_near)
-    put_tablet_proximity (frame->device, frame->tool,
-                          frame->sample.time_msec, FALSE);
+    meta_seat_impl_notify_tablet_proximity_in_impl (impl,
+                                                    frame->device,
+                                                    frame->tool,
+                                                    time_us,
+                                                    FALSE);
 
   g_task_return_boolean (task, TRUE);
   return G_SOURCE_REMOVE;
