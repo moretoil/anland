@@ -1035,35 +1035,54 @@ index b70d8c8c1c..02a52df031 100644
  #include "compositor/meta-surface-actor-wayland.h"
  #include "wayland/meta-wayland-private.h"
  #include "wayland/meta-wayland-seat.h"
-@@ -395,6 +399,10 @@
+@@ -389,13 +393,17 @@
+       ClutterBackend *clutter_backend =
+         meta_backend_get_clutter_backend (backend);
+       ClutterInputMethod *input_method;
+ 
++#ifdef HAVE_ANLAND
++      if (META_IS_BACKEND_ANLAND (backend))
++        meta_backend_anland_set_ime_active (META_BACKEND_ANLAND (backend), FALSE);
++#endif
+       if (clutter_input_focus_is_focused (focus))
+         {
+           input_method = clutter_backend_get_input_method (clutter_backend);
            clutter_input_focus_reset (focus);
            meta_wayland_text_input_focus_flush_done (focus);
            clutter_input_method_focus_out (input_method);
-+#ifdef HAVE_ANLAND
-+          if (META_IS_BACKEND_ANLAND (backend))
-+            meta_backend_anland_set_ime_active (META_BACKEND_ANLAND (backend), FALSE);
-+#endif
          }
      }
  }
-@@ -696,12 +704,20 @@
+@@ -685,23 +693,30 @@
+ 
+   input_method = clutter_backend_get_input_method (clutter_backend);
+ 
+-  if (input_method &&
+-      text_input->pending_state & META_WAYLAND_PENDING_STATE_ENABLED)
++#ifdef HAVE_ANLAND
++  if ((text_input->pending_state & META_WAYLAND_PENDING_STATE_ENABLED) &&
++      META_IS_BACKEND_ANLAND (backend))
++    meta_backend_anland_set_ime_active (META_BACKEND_ANLAND (backend),
++                                        text_input->enabled);
++#endif
++
++  if (input_method &&
++      text_input->pending_state & META_WAYLAND_PENDING_STATE_ENABLED)
+     {
+       if (text_input->enabled)
+         {
+           if (!clutter_input_focus_is_focused (focus))
+             clutter_input_method_focus_in (input_method, focus);
+           else
              enable_panel = TRUE;
  
            clutter_input_focus_set_can_show_preedit (focus, TRUE);
-+#ifdef HAVE_ANLAND
-+          if (META_IS_BACKEND_ANLAND (backend))
-+            meta_backend_anland_set_ime_active (META_BACKEND_ANLAND (backend), TRUE);
-+#endif
          }
        else if (clutter_input_focus_is_focused (focus))
          {
            text_input->pending_state = META_WAYLAND_PENDING_STATE_NONE;
            clutter_input_focus_reset (text_input->input_focus);
            clutter_input_method_focus_out (input_method);
-+#ifdef HAVE_ANLAND
-+          if (META_IS_BACKEND_ANLAND (backend))
-+            meta_backend_anland_set_ime_active (META_BACKEND_ANLAND (backend), FALSE);
-+#endif
          }
      }
  
