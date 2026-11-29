@@ -94,6 +94,9 @@ struct _MetaBackendAnland
   gboolean capture_mouse_active;
   gboolean capture_mouse_sent;
   gboolean capture_mouse_known;
+  gboolean ime_active;
+  gboolean ime_sent;
+  gboolean ime_known;
 
   GSource *buffer_ready_source;
   GSource *input_source;
@@ -339,6 +342,44 @@ update_capture_mouse (MetaBackendAnland *backend,
       backend->capture_mouse_known = FALSE;
       g_warning ("Failed to update Anland pointer capture state");
     }
+}
+
+static void
+update_ime_active (MetaBackendAnland *backend,
+                   gboolean           force)
+{
+  if (!backend->device || !anland_device_is_connected (backend->device))
+    {
+      backend->ime_known = FALSE;
+      return;
+    }
+
+  if (!force && backend->ime_known &&
+      backend->ime_sent == backend->ime_active)
+    return;
+
+  if (anland_device_set_consumer_var (
+        backend->device, ANLAND_DEVICE_VAR_IME_ACTIVE,
+        backend->ime_active ? 1 : 0) == 0)
+    {
+      backend->ime_sent = backend->ime_active;
+      backend->ime_known = TRUE;
+    }
+  else
+    {
+      backend->ime_known = FALSE;
+      g_warning ("Failed to update Anland IME active state");
+    }
+}
+
+void
+meta_backend_anland_set_ime_active (MetaBackendAnland *backend,
+                                    gboolean           active)
+{
+  g_return_if_fail (META_IS_BACKEND_ANLAND (backend));
+
+  backend->ime_active = !!active;
+  update_ime_active (backend, FALSE);
 }
 
 static void
@@ -1667,6 +1708,7 @@ activate_consumer (MetaBackendAnland *backend)
    * they finish so teardown cannot retire buffers we are about to publish. */
   update_active_scheduling (backend, TRUE);
   update_capture_mouse (backend, TRUE);
+  update_ime_active (backend, TRUE);
   if (!anland_device_is_connected (backend->device))
     {
       g_set_error (&error, G_IO_ERROR, G_IO_ERROR_CONNECTION_CLOSED,

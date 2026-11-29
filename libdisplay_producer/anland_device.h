@@ -121,6 +121,8 @@ enum {
     /* Force-enable Android pointer capture while a Wayland client holds an
      * active pointer lock / confinement; 0 = release. */
     ANLAND_DEVICE_VAR_CAPTURE_MOUSE = 1,
+    /* Notify Android that a Wayland text-input field is focused and enabled. */
+    ANLAND_DEVICE_VAR_IME_ACTIVE = 2,
 };
 
 typedef struct anland_device_input {

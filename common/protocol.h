@@ -212,6 +212,8 @@ struct OutputEvent{
 /* 1 = force-enable Android pointer capture (Wayland zwp_locked_pointer_v1 active,
  *   a game grabbed the mouse for relative motion); 0 = release. */
 #define CONSUMER_VAR_CAPTURE_MOUSE 1
+/* 1 = Wayland text-input is focused and enabled (request Android IME); 0 = hide. */
+#define CONSUMER_VAR_IME_ACTIVE 2
 
 /*
  * Audio runs on its own dedicated bidirectional socketpair (hello fd slot 4),

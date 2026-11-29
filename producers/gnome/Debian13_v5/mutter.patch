@@ -1024,15 +1024,50 @@ diff --git a/src/wayland/meta-wayland-text-input.c b/src/wayland/meta-wayland-te
 index b70d8c8c1c..02a52df031 100644
 --- a/src/wayland/meta-wayland-text-input.c
 +++ b/src/wayland/meta-wayland-text-input.c
-@@ -23,6 +23,7 @@
+@@ -23,6 +23,10 @@
  
  #include <wayland-server.h>
  
++#ifdef HAVE_ANLAND
++#include "backends/anland/meta-backend-anland.h"
++#endif
 +#include "clutter/clutter/clutter-input-focus.h"
  #include "compositor/meta-surface-actor-wayland.h"
  #include "wayland/meta-wayland-private.h"
  #include "wayland/meta-wayland-seat.h"
-@@ -809,6 +810,22 @@ meta_wayland_text_input_destroy (MetaWaylandTextInput *text_input)
+@@ -395,6 +399,10 @@
+           clutter_input_focus_reset (focus);
+           meta_wayland_text_input_focus_flush_done (focus);
+           clutter_input_method_focus_out (input_method);
++#ifdef HAVE_ANLAND
++          if (META_IS_BACKEND_ANLAND (backend))
++            meta_backend_anland_set_ime_active (META_BACKEND_ANLAND (backend), FALSE);
++#endif
+         }
+     }
+ }
+@@ -696,12 +704,20 @@
+             enable_panel = TRUE;
+ 
+           clutter_input_focus_set_can_show_preedit (focus, TRUE);
++#ifdef HAVE_ANLAND
++          if (META_IS_BACKEND_ANLAND (backend))
++            meta_backend_anland_set_ime_active (META_BACKEND_ANLAND (backend), TRUE);
++#endif
+         }
+       else if (clutter_input_focus_is_focused (focus))
+         {
+           text_input->pending_state = META_WAYLAND_PENDING_STATE_NONE;
+           clutter_input_focus_reset (text_input->input_focus);
+           clutter_input_method_focus_out (input_method);
++#ifdef HAVE_ANLAND
++          if (META_IS_BACKEND_ANLAND (backend))
++            meta_backend_anland_set_ime_active (META_BACKEND_ANLAND (backend), FALSE);
++#endif
+         }
+     }
+ 
+@@ -809,6 +824,22 @@ meta_wayland_text_input_destroy (MetaWaylandTextInput *text_input)
    g_free (text_input);
  }
  

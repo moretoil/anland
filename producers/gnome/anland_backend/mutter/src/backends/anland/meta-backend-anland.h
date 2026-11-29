@@ -15,3 +15,6 @@ gboolean meta_backend_anland_setup (MetaBackendAnland  *backend,
 
 ClutterColorState * meta_backend_anland_create_output_color_state (MetaBackendAnland *backend);
 ClutterColorState * meta_backend_anland_create_view_color_state (MetaBackendAnland *backend);
+
+void meta_backend_anland_set_ime_active (MetaBackendAnland *backend,
+                                         gboolean           active);
