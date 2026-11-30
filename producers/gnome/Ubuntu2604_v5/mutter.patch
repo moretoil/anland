@@ -1222,18 +1222,16 @@ index aac1b88..98f19fe 100644
  #include "compositor/meta-surface-actor-wayland.h"
  #include "wayland/meta-wayland-private.h"
  #include "wayland/meta-wayland-seat.h"
-@@ -387,8 +391,14 @@ reset_text_input_focus (MetaWaylandTextInput *text_input)
+@@ -387,8 +391,12 @@ reset_text_input_focus (MetaWaylandTextInput *text_input)
        MetaBackend *backend = backend_from_text_input (text_input);
        ClutterBackend *clutter_backend =
          meta_backend_get_clutter_backend (backend);
+       ClutterInputMethod *input_method;
+ 
 +#ifdef HAVE_ANLAND
 +      if (META_IS_BACKEND_ANLAND (backend))
 +        meta_backend_anland_set_ime_active (META_BACKEND_ANLAND (backend), FALSE);
 +#endif
-       ClutterInputMethod *input_method;
- 
-+      if (clutter_input_focus_is_focused (focus))      ClutterInputMethod *input_method;
-+
        if (clutter_input_focus_is_focused (focus))
          {
            input_method = clutter_backend_get_input_method (clutter_backend);
