@@ -184,10 +184,9 @@ get_tablet_device (MetaAnlandInput *input)
       for (l = devices; l; l = l->next)
         {
           ClutterInputDevice *device = l->data;
-          g_warning ("Anland seat device: %s type %d mode %d",
+          g_warning ("Anland seat device: %s type %d",
                      clutter_input_device_get_device_name (device),
-                     clutter_input_device_get_device_type (device),
-                     clutter_input_device_get_device_mode (device));
+                     clutter_input_device_get_device_type (device));
         }
       g_list_free (devices);
     }
@@ -503,10 +502,9 @@ on_tablet_device_added (ClutterSeat        *seat,
 {
   (void) seat;
 
-  g_message ("Anland device-added: %s type %d mode %d",
+  g_message ("Anland device-added: %s type %d",
              clutter_input_device_get_device_name (device),
-             clutter_input_device_get_device_type (device),
-             clutter_input_device_get_device_mode (device));
+             clutter_input_device_get_device_type (device));
 
   if (clutter_input_device_get_device_type (device) != CLUTTER_TABLET_DEVICE ||
       g_strcmp0 (clutter_input_device_get_device_name (device),
